@@ -338,6 +338,9 @@ def popup(title, text):
 # HAP 解析：HAP 本质是 zip，pack.info / module.json 含版本信息，
 # resources.index 中含应用名称字符串（$string:app_name 的实际值）。
 # ---------------------------------------------------------------------------
+# 签名预检开关：当前判定逻辑存在误判，暂时关闭（代码保留，后续修好再打开）
+SIGN_PRECHECK_ENABLED = False
+
 # HAP 签名块（HapSigningBlock）魔数，16 字节，位于 Central Directory 之前
 HAP_SIGN_MAGIC = b"<hap sig block>"
 
@@ -548,7 +551,9 @@ class App:
             justify=tk.LEFT,
             wraplength=800,
         )
-        self.sig_label.pack(fill=tk.X, pady=(6, 0))
+        # 暂时关闭签名预检：不 pack 即完全隐藏，功能代码保留待修复后启用
+        if SIGN_PRECHECK_ENABLED:
+            self.sig_label.pack(fill=tk.X, pady=(6, 0))
 
         # 包信息
         info_frame = ttk.LabelFrame(main, text=" 2. 包信息 ", padding=10)
@@ -712,7 +717,8 @@ class App:
         )
         if info["error"]:
             self.log("[提示] 包信息部分解析失败：%s" % info["error"])
-        self.update_signature_hint(path)
+        if SIGN_PRECHECK_ENABLED:
+            self.update_signature_hint(path)
         self.set_status("已就绪，等待安装")
 
     def ask_yes_no(self, title, text):

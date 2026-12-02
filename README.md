@@ -26,7 +26,7 @@
 | 功能 | 说明 |
 |---|---|
 | HAP 信息解析 | 直接读包内 `pack.info` / `module.json`，显示应用名、包名、版本、目标 API、主 Ability、文件大小 |
-| 签名预检 | 选包即检查包尾签名块，未签名立刻红字提示，不必等推包失败 |
+| ~~签名预检~~ | **暂时关闭**：当前判定逻辑存在误判，已从界面隐藏（代码保留，修复后恢复） |
 | 设备枚举 | 调用 `hdc list targets`，自动识别未授权设备并给出提示 |
 | 一键装驱动 | UAC 提权后 `pnputil /add-driver ... /install`，装完自动 `/scan-devices` 重扫并重启 hdc |
 | 无线调试 | 输入 `IP:端口` 走 `hdc tconn`，**完全不需要 USB 驱动** |
@@ -129,20 +129,18 @@ hdc 在 Windows 上对本地文件路径相当挑剔，这是最容易踩的坑�
 
 ---
 
-## 签名预检
+## 签名预检（暂时关闭）
 
-选择 HAP 后立刻检查是否带签名块，结果显示在「选择 HAP 包」下方：
+**v1.0.0 起默认隐藏。** 此前的签名块判定逻辑存在误判，为避免误导用户，
+界面不再显示红/绿签名提示；相关代码（`check_hap_signature()`、
+`update_signature_hint()`、`SIGN_PRECHECK_ENABLED`）保留，待修复后再启用。
 
-- ✓ 绿色：已签名，可正常提交安装
-- ✗ 红色：未签名，设备会返回 `code:9568320 error: no signature file`
-- ? 灰色：读取失败，无法判断
+签名是否正确最终以设备返回的错误码为准：
 
-判断依据是 HAP 的 `HapSigningBlock`——已签名的包会在「文件数据」与「中央目录」之间插入签名块，
-内含 16 字节魔数 `<hap sig block>`（`HAP_SIG_BLOCK_MAGIC_LO/HI`）；未签名的包就是普通 zip，不含该魔数。
-实现见 `check_hap_signature()`，只读文件尾 12 MB，不做完整验签。
+- `code:9568320 error: no signature file` → 包确实没有签名
+- `error: signature verify failed` → 有签名但证书/Profile 不匹配
 
-> 预检只回答「有没有签名」，不回答「这台设备是否接受这个证书」——
-> 证书链、Profile 包名、调试设备 UDID 等仍需设备端校验。
+不要仅凭文件大小或文件名（`*-signed.hap` / `*-unsigned.hap`）判断签名状态。
 
 ---
 
@@ -152,7 +150,7 @@ hdc 在 Windows 上对本地文件路径相当挑剔，这是最容易踩的坑�
 |---|---|---|
 | `Error opening file: no such file or directory` | 路径格式不对 / 文件被移动 / 被杀软锁定 | 用新版（自动容错）；确认文件存在且未被占用 |
 | `error: signature verify failed` | 包签名不匹配 | 换成签名后的 hap，`*-unsigned.hap` 正常设备装不上 |
-| `error: 9568320` | 包与设备 API 版本 / 签名配置不匹配 | 用匹配设备 API 的 SDK 重新编译签名 |
+| `error: 9568320 error: no signature file` | 包里没有签名块 | 用签名后的 `*-signed.hap`，不要用 `*-unsigned.hap` |
 | `error: 9568336 install debug type not same` | 设备已装版本的 debug 标志（debug / release）与新包不同 | 工具会弹窗询问是否卸载旧版本后重装；也可手动 `hdc uninstall <包名>` |
 | `Not match target founded` | 设备未连接或未授权 | 刷新设备，检查连接与授权弹窗 |
 | `install failed due to grant request permissions failed` | 申请了系统级权限 | 去掉该权限或改用系统签名 |
