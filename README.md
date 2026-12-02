@@ -231,4 +231,5 @@ Windows 下打包，仅支持 Windows 目标平台。
 
 ## License
 
-MIT（如需更换请修改本节并补充 `LICENSE` 文件）。
+MIT，详见 [LICENSE](LICENSE)。`drivers/` 与 `hdc.exe` 等第三方二进制不受此许可约束，
+再分发前请按「第三方组件」一节确认合规。
