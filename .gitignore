@@ -18,6 +18,8 @@ __pycache__/
 *.log
 *.tmp
 hapinst_*/
+.sigcheck/
+/启动测试版.bat
 
 # 编辑器 / 系统
 .vscode/

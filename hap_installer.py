@@ -20,6 +20,7 @@ import re
 import json
 import glob
 import time
+import struct
 import zipfile
 import queue
 import threading
@@ -338,20 +339,23 @@ def popup(title, text):
 # HAP 解析：HAP 本质是 zip，pack.info / module.json 含版本信息，
 # resources.index 中含应用名称字符串（$string:app_name 的实际值）。
 # ---------------------------------------------------------------------------
-# 签名预检开关：当前判定逻辑存在误判，暂时关闭（代码保留，后续修好再打开）
-SIGN_PRECHECK_ENABLED = False
+# 签名预检开关：已修复魔数误判，重新启用
+SIGN_PRECHECK_ENABLED = True
 
-# HAP 签名块（HapSigningBlock）魔数，16 字节，位于 Central Directory 之前
-HAP_SIGN_MAGIC = b"<hap sig block>"
+# HAP 签名块（HapSigningBlock）魔数：16 字节 "<hap sign block>"，
+# 对应 HAP_SIG_BLOCK_MAGIC_LO = 0x676973207061683c（小端 "<hap sig"）
+#       HAP_SIG_BLOCK_MAGIC_HI = 0x3e6b636f6c62206e（小端 "n block>"）
+# 注意：此前误写成 "<hap sig block>"（15 字节，少一个 n），导致真实签名包被判为未签名。
+HAP_SIGN_MAGIC = b"<hap sign block>"
 
 
 def check_hap_signature(path):
     """检查 HAP 是否带签名块，返回 (state, detail)。
 
     state: True 已签名 / False 未签名 / None 无法判断。
-    已签名的 HAP 在「文件数据」与「中央目录」之间插入了签名块，内含魔数
-    <hap sig block>；未签名的 HAP 只是普通 zip，不含该魔数。
-    这里只判断「有没有签名」，证书是否被设备接受仍需设备端校验。
+    官方 HapSigningBlock 位于「文件数据」与「中央目录（Central Directory）」之间，
+    尾部魔数为 16 字节 "<hap sign block>"。这里只判断「有没有签名」，
+    证书链 / Profile / 设备 UDID 是否被设备接受仍需设备端校验。
     """
     try:
         size = os.path.getsize(path)
@@ -360,15 +364,35 @@ def check_hap_signature(path):
 
     try:
         with open(path, "rb") as fh:
-            # 签名块位于「中央目录之前」，读文件尾即可（12MB 足以覆盖超大中央目录）
-            tail_len = min(size, 12 * 1024 * 1024)
+            # 签名块紧跟中央目录，读文件尾即可（16MB 足以覆盖超大中央目录）
+            tail_len = min(size, 16 * 1024 * 1024)
             fh.seek(size - tail_len)
             data = fh.read(tail_len)
     except Exception as exc:
         return None, "读取签名块失败：%s" % exc
 
-    if HAP_SIGN_MAGIC in data:
-        return True, "检测到 HAP 签名块"
+    # 定位中央目录起点：签名块必在其之前。限制搜索范围可避免把包内普通内容
+    # 中偶然出现的相同字节串误判为签名块。
+    cd_rel = len(data)
+    eocd = data.rfind(b"PK\x05\x06")
+    if eocd >= 0 and eocd + 22 <= len(data):
+        try:
+            cd_size, cd_off = struct.unpack_from("<II", data, eocd + 12)
+            rel = cd_off - (size - tail_len)
+            abs_cd_off = size - tail_len + rel
+            if 0 <= rel <= len(data) and abs_cd_off + cd_size <= size:
+                cd_rel = rel
+        except Exception:
+            pass
+
+    idx = data[:cd_rel].rfind(HAP_SIGN_MAGIC)
+    if idx >= 0:
+        detail = "检测到 HAP 签名块"
+        if idx + 20 <= len(data):
+            ver = struct.unpack_from("<I", data, idx + 16)[0]
+            if 1 <= ver <= 8:
+                detail += "（版本 %d）" % ver
+        return True, detail
 
     # 兼容早期 META-INF 形式的签名
     try:
@@ -676,7 +700,7 @@ class App:
         """选包后立即检查签名块：未签名用红字提示，避免白跑一次推包。"""
         state, detail = check_hap_signature(path)
         if state is True:
-            self.sig_var.set("✓ 已签名（%s），可正常提交安装" % detail)
+            self.sig_var.set("✓ 已签名（%s），可提交安装（证书仍由设备校验）" % detail)
             self.sig_label.configure(fg="#0F7B3F")
             self.log("[签名] %s" % detail)
         elif state is False:
